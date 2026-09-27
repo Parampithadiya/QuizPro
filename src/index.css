@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Clean global scrollbar and styling */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+}

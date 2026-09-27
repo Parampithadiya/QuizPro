@@ -1,0 +1,7 @@
+{
+  "name": "QuizPro - Interactive Proctored Quiz Platform",
+  "description": "Modern proctored quiz and assessment platform with full-screen exam mode, anti-cheating tab detection, quiz creator, question navigation, leaderboards, and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
