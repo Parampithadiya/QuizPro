@@ -15,7 +15,8 @@ import {
   Eye,
   CheckCircle2,
   XCircle,
-  Volume2
+  Volume2,
+  Keyboard
 } from 'lucide-react';
 import { CategoryIcon } from '../common/CategoryIcon';
 
@@ -43,18 +44,28 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
   // Anti-cheating proctoring tracking
   const [tabSwitches, setTabSwitches] = useState(0);
   const [fullscreenExits, setFullscreenExits] = useState(0);
+  const [totalStrikes, setTotalStrikes] = useState(0);
   const [copyAttempts, setCopyAttempts] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(true);
   const [violationToast, setViolationToast] = useState<{ message: string; type: 'warning' | 'danger' } | null>(null);
   
-  // Tab switch alert modal state (Strike 1 modal)
-  const [showTabSwitchModal, setShowTabSwitchModal] = useState(false);
+  // Strike 1 alert modal state
+  const [showStrikeModal, setShowStrikeModal] = useState(false);
+  const [strikeModalData, setStrikeModalData] = useState<{
+    title: string;
+    description: string;
+    source: 'fullscreen' | 'tab';
+  }>({
+    title: 'Proctoring Infraction Detected',
+    description: 'You violated examination integrity rules.',
+    source: 'fullscreen'
+  });
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [autoSubmittedReason, setAutoSubmittedReason] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const lastTabSwitchTimeRef = useRef<number>(0);
+  const lastInfractionTimeRef = useRef<number>(0);
 
   // Audio warning tone generator using Web Audio API
   const playAlertSound = useCallback(() => {
@@ -84,11 +95,17 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
     }, 4500);
   }, []);
 
-  // Enter fullscreen on mount
+  // Enter fullscreen on mount and lock function keys
   const requestFullscreenMode = useCallback(() => {
     const el = document.documentElement;
     if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {
+      el.requestFullscreen().then(() => {
+        setIsFullscreen(true);
+        // Engage Keyboard Lock API (Chromium / Web standard for F1-F12 and system keys in fullscreen)
+        if ('keyboard' in navigator && (navigator as any).keyboard?.lock) {
+          (navigator as any).keyboard.lock().catch(() => {});
+        }
+      }).catch(() => {
         setIsFullscreen(false);
       });
     }
@@ -101,12 +118,14 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
       const active = !!document.fullscreenElement;
       setIsFullscreen(active);
       if (!active) {
-        setFullscreenExits(prev => {
-          const updated = prev + 1;
-          showToast(`Proctoring Alert: Fullscreen exited! Strike #${updated}. Return to fullscreen immediately.`, 'danger');
-          playAlertSound();
-          return updated;
-        });
+        // Exiting fullscreen mode registers an infraction strike
+        registerProctoringStrike('fullscreen');
+        requestFullscreenMode();
+      } else {
+        // Re-lock keyboard keys
+        if ('keyboard' in navigator && (navigator as any).keyboard?.lock) {
+          (navigator as any).keyboard.lock().catch(() => {});
+        }
       }
     };
 
@@ -114,10 +133,17 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
     };
-  }, [requestFullscreenMode, showToast, playAlertSound]);
+  }, [requestFullscreenMode]);
 
   // Submit test calculation
   const finalizeSubmission = useCallback((reasonOverride?: string) => {
+    // Unlock keyboard
+    if ('keyboard' in navigator && (navigator as any).keyboard?.unlock) {
+      try {
+        (navigator as any).keyboard.unlock();
+      } catch {}
+    }
+
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
@@ -164,26 +190,43 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
     copyAttempts
   ]);
 
-  // Tab switch & window blur detection (Strict 2-Strike Policy)
-  const registerTabSwitchInfraction = useCallback(() => {
+  // Unified Proctoring Strike Registration (Fullscreen exit or Tab switch/blur)
+  const registerProctoringStrike = useCallback((source: 'fullscreen' | 'tab') => {
     const now = Date.now();
-    // Debounce duplicate blur & visibilitychange events firing together within 1.5 seconds
-    if (now - lastTabSwitchTimeRef.current < 1500) {
+    // Debounce duplicate events firing within 1500ms
+    if (now - lastInfractionTimeRef.current < 1500) {
       return;
     }
-    lastTabSwitchTimeRef.current = now;
+    lastInfractionTimeRef.current = now;
 
-    setTabSwitches(prev => {
+    if (source === 'fullscreen') {
+      setFullscreenExits(prev => prev + 1);
+    } else {
+      setTabSwitches(prev => prev + 1);
+    }
+
+    setTotalStrikes(prev => {
       const nextStrike = prev + 1;
+      const isFullscreenSource = source === 'fullscreen';
+      const label = isFullscreenSource ? 'Fullscreen Exited' : 'Tab Switch / Focus Lost';
 
       if (nextStrike === 1) {
-        // Strike 1: Display urgent alert modal
-        setShowTabSwitchModal(true);
-        showToast('TAB SWITCH DETECTED: Strike 1 of 2! You must remain on this exam tab.', 'danger');
+        setStrikeModalData({
+          title: isFullscreenSource ? 'Fullscreen Mode Exited!' : 'Tab Switch / Focus Lost!',
+          description: isFullscreenSource
+            ? 'You exited fullscreen mode. Proctoring rules require you to remain strictly in fullscreen mode. All questions are hidden while outside fullscreen.'
+            : 'You navigated away from the active examination tab or switched windows. Tab switching is strictly prohibited.',
+          source
+        });
+        setShowStrikeModal(true);
+        showToast(`PROCTORING STRIKE 1 of 2 (${label})! You have 1 strike remaining before automatic submission.`, 'danger');
       } else if (nextStrike >= 2) {
-        // Strike 2: Auto-submit immediately
-        setShowTabSwitchModal(false);
-        setAutoSubmittedReason('Exam automatically submitted: Strike 2 of 2 reached due to repeated tab switching.');
+        setShowStrikeModal(false);
+        setAutoSubmittedReason(
+          `Exam automatically submitted: Strike 2 of 2 reached due to ${
+            isFullscreenSource ? 'exiting fullscreen mode' : 'repeated tab switching'
+          }.`
+        );
       }
 
       return nextStrike;
@@ -193,12 +236,12 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        registerTabSwitchInfraction();
+        registerProctoringStrike('tab');
       }
     };
 
     const handleWindowBlur = () => {
-      registerTabSwitchInfraction();
+      registerProctoringStrike('tab');
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -208,31 +251,91 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [registerTabSwitchInfraction]);
+  }, [registerProctoringStrike]);
 
-  // Anti-copy/paste/keyboard shortcut intercept
+  // Comprehensive Keyboard & Function Key Blocker (F1 - F24, Esc, Alt, Ctrl, etc.)
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const isModifier = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
+    let lastToastTime = 0;
 
-      if (
-        (isModifier && ['c', 'v', 'x', 'a', 'u', 'p', 's'].includes(key)) ||
-        e.key === 'F12' ||
-        e.key === 'PrintScreen'
-      ) {
+    const blockAllKeyboard = (e: KeyboardEvent) => {
+      // Intercept and prevent default for every key including function keys
+      try {
         e.preventDefault();
-        setCopyAttempts(prev => prev + 1);
-        playAlertSound();
-        showToast('Shortcuts (Copy, Paste, Print, Inspect) are prohibited during exams.', 'danger');
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        (e as any).returnValue = false;
+      } catch {}
+
+      const isFuncKey = 
+        /^F\d+$/i.test(e.key) || 
+        (e.keyCode >= 112 && e.keyCode <= 123) || 
+        (e.which >= 112 && e.which <= 123) ||
+        (Boolean(e.code) && /^F\d+$/i.test(e.code));
+
+      // If Escape or F11 (or any F-key) is pressed, ensure fullscreen remains active
+      if (e.key === 'Escape' || e.key === 'F11' || e.code === 'F11') {
+        requestFullscreenMode();
+      }
+
+      setCopyAttempts(prev => prev + 1);
+
+      const now = Date.now();
+      if (now - lastToastTime > 1600) {
+        lastToastTime = now;
+        if (isFuncKey) {
+          showToast(`Function keys (${e.key || e.code || 'F-Key'}) are disabled during exams. Please use your mouse.`, 'danger');
+        } else {
+          showToast('Keyboard input is disabled during this exam. Please use your mouse or touch screen.', 'warning');
+        }
+      }
+
+      return false;
+    };
+
+    // Attach to window, document, and documentElement in capture phase with passive: false
+    const targets = [window, document, document.documentElement];
+    const events = ['keydown', 'keyup', 'keypress'];
+
+    targets.forEach(target => {
+      events.forEach(eventName => {
+        target.addEventListener(eventName, blockAllKeyboard as unknown as EventListener, { capture: true, passive: false });
+      });
+    });
+
+    // Also disable right-click context menu (blocks inspect element via right click)
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return false;
+    };
+    window.addEventListener('contextmenu', handleContextMenu, { capture: true });
+
+    // Also protect against page reload (F5 / Ctrl+R)
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'An examination is active. Leaving will forfeit your attempt.';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      targets.forEach(target => {
+        events.forEach(eventName => {
+          target.removeEventListener(eventName, blockAllKeyboard as unknown as EventListener, { capture: true });
+        });
+      });
+      window.removeEventListener('contextmenu', handleContextMenu, { capture: true });
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+
+      // Release keyboard lock on unmount
+      if ('keyboard' in navigator && (navigator as any).keyboard?.unlock) {
+        try {
+          (navigator as any).keyboard.unlock();
+        } catch {}
       }
     };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showToast, playAlertSound]);
+  }, [requestFullscreenMode, showToast]);
 
   // Timer countdown
   useEffect(() => {
@@ -324,22 +427,41 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
         </div>
       )}
 
-      {/* Fullscreen warning banner */}
+      {/* Strict Fullscreen Enforced Locking Screen: Blocks entire exam if user is not in fullscreen */}
       {!isFullscreen && (
-        <div className="bg-rose-600 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center justify-between sticky top-0 z-40 shadow-md">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>
-              <strong>Fullscreen Warning:</strong> You exited fullscreen mode. Re-enter immediately to comply with exam integrity rules.
-            </span>
-          </div>
-          <button
-            onClick={requestFullscreenMode}
-            className="ml-3 px-3 py-1 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-rose-50 flex items-center gap-1.5 transition"
+        <div 
+          onClick={requestFullscreenMode}
+          className="fixed inset-0 z-[999999] bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in duration-200"
+        >
+          <div 
+            className="max-w-md w-full bg-slate-900 border border-slate-700/80 rounded-3xl p-8 shadow-2xl flex flex-col items-center text-white"
+            onClick={(e) => e.stopPropagation()}
           >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>Re-enter Fullscreen</span>
-          </button>
+            <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mb-5 shadow-inner">
+              <Maximize2 className="w-8 h-8" />
+            </div>
+
+            <h2 className="text-2xl font-black tracking-tight text-white mb-2">
+              Fullscreen Mode Required
+            </h2>
+
+            <p className="text-sm text-slate-300 leading-relaxed mb-6">
+              You cannot exit fullscreen during this examination. All exam questions are hidden until fullscreen mode is restored.
+            </p>
+
+            <button
+              type="button"
+              onClick={requestFullscreenMode}
+              className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-sm shadow-xl shadow-indigo-500/25 flex items-center justify-center gap-2 cursor-pointer transition transform hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>Resume Fullscreen Exam</span>
+            </button>
+
+            <p className="text-xs text-slate-400 mt-4">
+              Click anywhere on this screen or the button above to restore fullscreen.
+            </p>
+          </div>
         </div>
       )}
 
@@ -367,17 +489,23 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
             </div>
           </div>
 
-          {/* Center Proctoring status chips with 2-strike warning */}
-          <div className="hidden md:flex items-center gap-3">
+          {/* Center Proctoring status chips with 2-strike warning & keyboard disabled badge */}
+          <div className="hidden md:flex items-center gap-2.5">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/80 text-xs font-semibold text-amber-700 dark:text-amber-300">
+              <Keyboard className="w-4 h-4 text-amber-500" />
+              <span>Keyboard:</span>
+              <strong className="font-extrabold">Disabled</strong>
+            </div>
+
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
-              tabSwitches === 0
+              totalStrikes === 0
                 ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                 : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 animate-pulse'
             }`}>
               <ShieldAlert className="w-4 h-4 text-rose-500" />
-              <span>Tab Strikes:</span>
-              <strong className="font-extrabold">{tabSwitches} / 2</strong>
-              {tabSwitches === 1 && (
+              <span>Strikes:</span>
+              <strong className="font-extrabold">{totalStrikes} / 2</strong>
+              {totalStrikes === 1 && (
                 <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.2 rounded font-bold ml-1">
                   1 Left
                 </span>
@@ -430,6 +558,11 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <Keyboard className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Mouse / Touch Only</span>
+                </span>
+
                 <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
                   {currentQuestion.points} Points
                 </span>
@@ -650,18 +783,20 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
               <span>Proctoring Security Rules</span>
             </div>
             <p>
-              • Tab switch count: <strong className={tabSwitches > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>{tabSwitches} / 2 maximum strikes</strong>
+              • Integrity strikes: <strong className={totalStrikes > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>{totalStrikes} / 2 maximum strikes</strong>
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Policy: After the tab switches a 2nd time, the quiz will be automatically submitted immediately.
-            </p>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+              <p>• Exiting fullscreen: <strong className="text-slate-700 dark:text-slate-300">+1 strike</strong></p>
+              <p>• Tab switching / blur: <strong className="text-slate-700 dark:text-slate-300">+1 strike</strong></p>
+              <p className="font-semibold text-rose-600 dark:text-rose-400">Reaching 2 strikes will automatically submit the quiz immediately.</p>
+            </div>
           </div>
         </aside>
       </main>
 
-      {/* STRIKE 1 ALERT MODAL: Displayed every time tab switching is attempted on strike 1 */}
-      {showTabSwitchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
+      {/* STRIKE 1 ALERT MODAL: Displayed when fullscreen exit or tab switching occurs on strike 1 */}
+      {showStrikeModal && (
+        <div className="fixed inset-0 z-[1000000] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in">
           <div 
             className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 shadow-2xl border-2 border-rose-500 text-center animate-in zoom-in-95"
             onClick={(e) => e.stopPropagation()}
@@ -675,11 +810,11 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
             </span>
 
             <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-              Tab Switch / Focus Loss Detected!
+              {strikeModalData.title}
             </h2>
 
             <p className="text-sm text-slate-700 dark:text-slate-300 mt-3 leading-relaxed">
-              You navigated away from the active examination tab or switched windows. Tab switching, viewing other windows, and minimizing the browser are strictly prohibited.
+              {strikeModalData.description}
             </p>
 
             <div className="my-5 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-left">
@@ -689,7 +824,7 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
                   <strong className="block text-sm font-extrabold text-rose-600 dark:text-rose-400 mb-0.5">
                     CRITICAL WARNING: 1 Strike Remaining!
                   </strong>
-                  If you switch tabs or leave this window a <strong>second time</strong>, your assessment will be <strong>AUTOMATICALLY SUBMITTED IMMEDIATELY</strong> with whatever answers you have entered so far.
+                  If you exit fullscreen or leave this window a <strong>second time</strong>, your assessment will be <strong>AUTOMATICALLY SUBMITTED IMMEDIATELY</strong> with your current answers.
                 </div>
               </div>
             </div>
@@ -697,12 +832,12 @@ export const ActiveQuizView: React.FC<ActiveQuizViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setShowTabSwitchModal(false);
+                setShowStrikeModal(false);
                 requestFullscreenMode();
               }}
               className="w-full py-3.5 px-6 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm shadow-xl shadow-rose-600/30 flex items-center justify-center gap-2 transition cursor-pointer"
             >
-              <span>I Understand — Return to Exam (Final Warning)</span>
+              <span>I Understand — Resume Exam in Fullscreen (Final Warning)</span>
             </button>
           </div>
         </div>

@@ -64,6 +64,7 @@ function MainAppContent() {
 
   // Quiz taking state
   const [selectedQuizForInstructions, setSelectedQuizForInstructions] = useState<Quiz | null>(null);
+  const [pendingQuizToStart, setPendingQuizToStart] = useState<Quiz | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
   const [lastAttempt, setLastAttempt] = useState<QuizAttempt | null>(null);
 
@@ -93,12 +94,23 @@ function MainAppContent() {
     setAuthModalOpen(true);
   };
 
-  // Start Quiz Flow
+  // Start Quiz Flow - Requires Sign In
   const handleSelectQuizToStart = (quiz: Quiz) => {
+    if (!currentUser) {
+      setPendingQuizToStart(quiz);
+      toast.warning('Please sign in or register to take this assessment.', 'Sign In Required');
+      handleOpenAuth('login');
+      return;
+    }
     setSelectedQuizForInstructions(quiz);
   };
 
   const handleConfirmStartQuiz = () => {
+    if (!currentUser) {
+      toast.warning('You must sign in to start the assessment.', 'Sign In Required');
+      handleOpenAuth('login');
+      return;
+    }
     if (!selectedQuizForInstructions) return;
     setActiveQuiz(selectedQuizForInstructions);
     setSelectedQuizForInstructions(null);
@@ -127,6 +139,11 @@ function MainAppContent() {
   };
 
   const handleRetakeQuiz = () => {
+    if (!currentUser) {
+      toast.warning('Please sign in or register to take this assessment.', 'Sign In Required');
+      handleOpenAuth('login');
+      return;
+    }
     if (lastAttempt) {
       const quiz = getQuizById(lastAttempt.quizId);
       if (quiz) {
@@ -424,8 +441,16 @@ function MainAppContent() {
           quiz={selectedQuizForInstructions}
           category={getCategoryById(selectedQuizForInstructions.categoryId)}
           isOpen={true}
-          onClose={() => setSelectedQuizForInstructions(null)}
+          onClose={() => {
+            setSelectedQuizForInstructions(null);
+            setPendingQuizToStart(null);
+          }}
           onConfirmStart={handleConfirmStartQuiz}
+          onOpenLogin={() => {
+            setPendingQuizToStart(selectedQuizForInstructions);
+            setSelectedQuizForInstructions(null);
+            handleOpenAuth('login');
+          }}
         />
       )}
 
@@ -435,6 +460,13 @@ function MainAppContent() {
         defaultMode={authMode}
         onClose={() => setAuthModalOpen(false)}
         onAdminLoginSuccess={() => setCurrentView('admin')}
+        onLoginSuccess={() => {
+          if (pendingQuizToStart) {
+            const target = pendingQuizToStart;
+            setPendingQuizToStart(null);
+            setSelectedQuizForInstructions(target);
+          }
+        }}
       />
     </div>
   );

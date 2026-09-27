@@ -8,13 +8,15 @@ interface AuthModalProps {
   onClose: () => void;
   defaultMode?: 'login' | 'signup';
   onAdminLoginSuccess?: () => void;
+  onLoginSuccess?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   defaultMode = 'login',
-  onAdminLoginSuccess
+  onAdminLoginSuccess,
+  onLoginSuccess
 }) => {
   const [mode, setMode] = useState<'login' | 'signup'>(defaultMode);
   const { login, signup } = useAuth();
@@ -103,6 +105,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         );
         if (res.role === 'admin' && onAdminLoginSuccess) {
           onAdminLoginSuccess();
+        }
+        if (onLoginSuccess) {
+          onLoginSuccess();
         }
       } else {
         setError(res.error || 'Failed to login');

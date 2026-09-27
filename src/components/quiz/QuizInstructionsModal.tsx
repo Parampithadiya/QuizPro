@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Quiz, QuizCategory } from '../../types';
+import { useAuth } from '../../context/AuthContext';
 import { 
   ShieldAlert, 
   Maximize2, 
@@ -10,7 +11,9 @@ import {
   CheckCircle2, 
   ArrowRight, 
   X,
-  AlertTriangle
+  AlertTriangle,
+  Keyboard,
+  Lock
 } from 'lucide-react';
 import { CategoryIcon } from '../common/CategoryIcon';
 
@@ -20,6 +23,7 @@ interface QuizInstructionsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirmStart: () => void;
+  onOpenLogin?: () => void;
 }
 
 export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
@@ -27,14 +31,22 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
   category,
   isOpen,
   onClose,
-  onConfirmStart
+  onConfirmStart,
+  onOpenLogin
 }) => {
+  const { currentUser } = useAuth();
   const [agreed, setAgreed] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleStart = () => {
+    if (!currentUser) {
+      if (onOpenLogin) {
+        onOpenLogin();
+      }
+      return;
+    }
     if (!agreed) {
       setErrorMsg('Please confirm agreement to the proctoring guidelines before starting.');
       return;
@@ -102,12 +114,32 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
 
         {/* Proctoring Rules Body */}
         <div className="p-6 space-y-6">
-          <div className="flex items-center gap-2 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl text-amber-800 dark:text-amber-200 text-sm">
-            <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>
-              <strong>Proctored Examination Mode:</strong> Active monitoring is engaged during this test to ensure academic integrity.
-            </span>
-          </div>
+          {!currentUser ? (
+            <div className="flex items-center justify-between gap-3 p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl text-amber-900 dark:text-amber-200 text-sm">
+              <div className="flex items-center gap-2.5">
+                <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  <strong>Sign In Required:</strong> You must be signed in with your account to take this examination and submit answers.
+                </span>
+              </div>
+              {onOpenLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 transition cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl text-amber-800 dark:text-amber-200 text-sm">
+              <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                <strong>Proctored Examination Mode:</strong> Active monitoring is engaged during this test to ensure academic integrity.
+              </span>
+            </div>
+          )}
 
           <div>
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3">
@@ -120,9 +152,21 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
                   <Maximize2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white">Fullscreen Enforced</h4>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    The quiz initiates in full screen. Exiting fullscreen logs an integrity strike.
+                  <h4 className="font-bold text-slate-900 dark:text-white">Strict Fullscreen Enforced</h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    The exam is locked in full screen. You cannot exit fullscreen during the exam; all quiz content is locked until fullscreen is restored.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60">
+                <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400 shrink-0">
+                  <Keyboard className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white">Keyboard & Function Keys Disabled</h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    All keyboard keys, function keys (F1–F12), and shortcuts are disabled when the exam begins. You must navigate and answer questions exclusively using your mouse or touch screen.
                   </p>
                 </div>
               </div>
@@ -132,9 +176,9 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
                   <EyeOff className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white">Strict 2-Strike Tab Switch Rule</h4>
+                  <h4 className="font-bold text-slate-900 dark:text-white">Strict 2-Strike Policy</h4>
                   <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5 leading-relaxed">
-                    Leaving this tab triggers an emergency alert on Strike 1. If you switch tabs a <strong>second time</strong>, the quiz is <strong>automatically submitted immediately</strong>.
+                    Exiting fullscreen mode or switching tabs registers an immediate strike. On <strong>Strike 2</strong>, the exam is <strong>automatically submitted immediately</strong>.
                   </p>
                 </div>
               </div>
@@ -147,18 +191,6 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
                   <h4 className="font-bold text-slate-900 dark:text-white">Copy/Paste Disabled</h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Copying questions, pasting text, right-click context menu, and inspection shortcuts are blocked.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-                <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-400 shrink-0">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white">Instant Answer Saving</h4>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                    Your answers save instantly when navigating between questions. You can also flag items to review.
                   </p>
                 </div>
               </div>
@@ -178,7 +210,7 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
                 className="mt-0.5 w-5 h-5 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-600"
               />
               <span className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-snug">
-                I understand and agree to comply with all assessment instructions. I acknowledge that leaving full screen, switching windows, or attempting to copy content will register proctoring infractions.
+                I understand and agree to comply with all assessment instructions. I acknowledge that the exam is locked in fullscreen mode, my keyboard is completely disabled (mouse/touch only), and exiting fullscreen mode or switching tabs will register strikes with automatic submission on Strike 2.
               </span>
             </label>
 
@@ -199,14 +231,26 @@ export const QuizInstructionsModal: React.FC<QuizInstructionsModalProps> = ({
             >
               Cancel
             </button>
-            <button
-              type="button"
-              onClick={handleStart}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-sm font-bold shadow-lg shadow-indigo-500/25 flex items-center gap-2 transition"
-            >
-              <span>Switch to Fullscreen & Start</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={handleStart}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-sm font-bold shadow-lg shadow-indigo-500/25 flex items-center gap-2 transition cursor-pointer"
+              >
+                <span>Switch to Fullscreen & Start</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenLogin && onOpenLogin()}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-sm font-bold shadow-lg shadow-amber-500/25 flex items-center gap-2 transition cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Sign In to Start Quiz</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>

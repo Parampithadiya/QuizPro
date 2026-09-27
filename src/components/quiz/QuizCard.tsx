@@ -1,8 +1,9 @@
 import React from 'react';
 import { Quiz, QuizCategory } from '../../types';
-import { Clock, HelpCircle, Award, ArrowRight, ShieldCheck, User } from 'lucide-react';
+import { Clock, HelpCircle, Award, ArrowRight, ShieldCheck, User, Lock } from 'lucide-react';
 import { CategoryIcon } from '../common/CategoryIcon';
 import { UserInitialsAvatar } from '../common/UserInitialsAvatar';
+import { useAuth } from '../../context/AuthContext';
 
 interface QuizCardProps {
   quiz: Quiz;
@@ -17,6 +18,8 @@ export const QuizCard: React.FC<QuizCardProps> = ({
   onSelect,
   attemptsCount = 0
 }) => {
+  const { currentUser } = useAuth();
+
   const getDifficultyColor = (diff: string) => {
     switch (diff) {
       case 'Easy':
@@ -108,11 +111,25 @@ export const QuizCard: React.FC<QuizCardProps> = ({
         {/* Start Button */}
         <button
           onClick={() => onSelect(quiz)}
-          className="w-full py-3 px-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-600 dark:hover:bg-indigo-600 text-indigo-600 dark:text-indigo-300 hover:text-white dark:hover:text-white font-bold text-sm flex items-center justify-center gap-2 group-hover:bg-indigo-600 group-hover:text-white shadow-xs transition-all"
+          className={`w-full py-3 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer ${
+            currentUser
+              ? 'bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-600 dark:hover:bg-indigo-600 text-indigo-600 dark:text-indigo-300 hover:text-white dark:hover:text-white group-hover:bg-indigo-600 group-hover:text-white'
+              : 'bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-600 dark:hover:bg-amber-600 text-amber-700 dark:text-amber-300 hover:text-white dark:hover:text-white border border-amber-200 dark:border-amber-800/80 group-hover:bg-amber-600 group-hover:text-white'
+          }`}
         >
-          <ShieldCheck className="w-4 h-4" />
-          <span>Start Assessment</span>
-          <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+          {currentUser ? (
+            <>
+              <ShieldCheck className="w-4 h-4" />
+              <span>Start Assessment</span>
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            </>
+          ) : (
+            <>
+              <Lock className="w-4 h-4" />
+              <span>Sign In to Take Quiz</span>
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            </>
+          )}
         </button>
       </div>
     </div>
